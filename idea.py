@@ -1,0 +1,10 @@
+
+
+
+
+problem = ''
+ideas = []
+
+
+
+print(problem)
