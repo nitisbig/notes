@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Notes — MD Editor</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+/* ================ RESET & VARIABLES ================ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:        #0f1117;
+  --surface:   #181a22;
+  --sidebar:   #14161e;
+  --border:    #252836;
+  --text:      #cdd6f4;
+  --text-dim:  #6c7086;
+  --text-bright: #f5f5f5;
+  --accent:    #89b4fa;
+  --accent-hover: #b4cffe;
+  --green:     #a6e3a1;
+  --yellow:    #f9e2af;
+  --red:       #f38ba8;
+  --orange:    #fab387;
+  --toolbar-bg: #1c1e27;
+  --radius:    6px;
+  --transition: 150ms ease;
+}
+
+/* light theme */
+html.light {
+  --bg:        #fafafa;
+  --surface:   #ffffff;
+  --sidebar:   #f0f0f0;
+  --border:    #d4d4d4;
+  --text:      #333333;
+  --text-dim:  #888888;
+  --text-bright: #111111;
+  --accent:    #2563eb;
+  --accent-hover: #1d4ed8;
+  --green:     #16a34a;
+  --yellow:    #b45309;
+  --red:       #dc2626;
+  --orange:    #ea580c;
+  --toolbar-bg: #e8e8e8;
+}
+
+html, body { height: 100%; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+body { background: var(--bg); color: var(--text); display: flex; overflow: hidden; }
+
+/* light theme toast & modal overrides */
+html.light .toast { box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
+html.light .modal { box-shadow: 0 8px 32px rgba(0,0,0,0.15); }
+
+/* scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #3b3f54; }
+html.light ::-webkit-scrollbar-thumb:hover { background: #aaa; }
+
+/* ================ SIDEBAR ================ */
+#sidebar {
+  width: 260px; min-width: 260px; height: 100vh;
+  background: var(--sidebar); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; user-select: none;
+}
+.sidebar-header {
+  padding: 16px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.sidebar-header h2 { font-size: 15px; font-weight: 600; color: var(--text-bright); white-space: nowrap; }
+.sidebar-header .count { font-size: 11px; color: var(--text-dim); background: var(--surface); padding: 2px 8px; border-radius: 10px; }
+
+.search-box {
+  padding: 10px 14px; border-bottom: 1px solid var(--border);
+}
+.search-box input {
+  width: 100%; padding: 7px 10px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font-size: 13px; outline: none;
+  transition: border var(--transition);
+}
+.search-box input:focus { border-color: var(--accent); }
+.search-box input::placeholder { color: var(--text-dim); }
+
+.file-list {
+  flex: 1; overflow-y: auto; padding: 6px 0;
+}
+.file-item {
+  padding: 8px 14px; cursor: pointer; font-size: 13px;
+  display: flex; align-items: center; gap: 8px;
+  transition: background var(--transition); border-left: 3px solid transparent;
+  color: var(--text);
+}
+.file-item:hover { background: var(--surface); }
+.file-item.active { background: var(--surface); border-left-color: var(--accent); color: var(--text-bright); }
+.file-item .icon { font-size: 14px; opacity: 0.6; flex-shrink: 0; }
+.file-item.active .icon { opacity: 1; }
+.file-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-item .size { font-size: 10px; color: var(--text-dim); flex-shrink: 0; }
+.file-item .delete-btn {
+  opacity: 0; background: none; border: none; color: var(--red); cursor: pointer;
+  font-size: 14px; padding: 2px 4px; border-radius: 3px; transition: opacity var(--transition);
+}
+.file-item:hover .delete-btn { opacity: 0.7; }
+.file-item:hover .delete-btn:hover { opacity: 1; background: rgba(243, 139, 168, 0.15); }
+
+.sidebar-footer { padding: 10px 14px; border-top: 1px solid var(--border); }
+#new-file-btn {
+  width: 100%; padding: 8px; border: 1px dashed var(--border); border-radius: var(--radius);
+  background: transparent; color: var(--text-dim); cursor: pointer; font-size: 13px;
+  transition: all var(--transition); display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+#new-file-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(137, 180, 250, 0.05); }
+
+/* sidebar collapsed */
+#sidebar.collapsed { width: 0; min-width: 0; overflow: hidden; border-right: none; padding: 0; }
+
+/* sidebar toggle button */
+#toggle-sidebar-btn {
+  background: transparent; border: none; color: var(--text-dim); cursor: pointer;
+  padding: 6px 8px; border-radius: var(--radius); font-size: 16px; transition: all var(--transition);
+}
+#toggle-sidebar-btn:hover { color: var(--text-bright); background: var(--surface); }
+
+/* theme toggle button */
+#toggle-theme-btn {
+  background: transparent; border: none; color: var(--text-dim); cursor: pointer;
+  padding: 6px 8px; border-radius: var(--radius); font-size: 16px; transition: all var(--transition);
+}
+#toggle-theme-btn:hover { color: var(--text-bright); background: var(--surface); }
+
+/* delete file button in toolbar */
+#delete-file-btn { color: var(--text-dim) !important; }
+#delete-file-btn:hover { color: var(--red) !important; background: rgba(243, 139, 168, 0.12) !important; }
+#delete-file-btn:disabled { opacity: 0.35; pointer-events: none; }
+
+/* ================ MAIN AREA ================ */
+#main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+/* toolbar */
+#toolbar {
+  display: flex; align-items: center; gap: 2px; padding: 6px 10px;
+  background: var(--toolbar-bg); border-bottom: 1px solid var(--border); flex-wrap: wrap;
+}
+#toolbar button {
+  background: transparent; border: none; color: var(--text-dim); cursor: pointer;
+  padding: 6px 9px; border-radius: var(--radius); font-size: 13px; font-family: monospace;
+  transition: all var(--transition); white-space: nowrap;
+}
+#toolbar button:hover { color: var(--text-bright); background: var(--surface); }
+#toolbar button:active { background: var(--border); }
+#toolbar .sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+#toolbar .right-group { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+/* auto-save toggle */
+#toolbar label.toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); cursor: pointer; }
+#toolbar label.toggle input { accent-color: var(--accent); }
+
+/* editor + preview panes */
+#panes { flex: 1; display: flex; overflow: hidden; }
+
+.pane { flex: 1; overflow-y: auto; }
+.pane-header {
+  padding: 6px 14px; font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.5px; color: var(--text-dim); background: var(--surface);
+  border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 1;
+}
+#editor-pane { border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+#editor {
+  flex: 1; width: 100%; padding: 16px; border: none; resize: none;
+  background: var(--bg); color: var(--text); font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
+  font-size: 14px; line-height: 1.7; outline: none; tab-size: 4;
+}
+#editor::placeholder { color: var(--text-dim); }
+
+#preview-pane { background: var(--bg); }
+#preview {
+  padding: 16px 20px; line-height: 1.8; font-size: 15px; color: var(--text);
+  max-width: 800px;
+}
+
+/* markdown preview styles */
+#preview h1, #preview h2, #preview h3, #preview h4 { color: var(--text-bright); margin: 1.2em 0 0.5em; line-height: 1.3; }
+#preview h1 { font-size: 1.8em; border-bottom: 1px solid var(--border); padding-bottom: 0.3em; }
+#preview h2 { font-size: 1.4em; border-bottom: 1px solid var(--border); padding-bottom: 0.2em; }
+#preview h3 { font-size: 1.15em; }
+#preview p { margin: 0.6em 0; }
+#preview a { color: var(--accent); text-decoration: none; }
+#preview a:hover { text-decoration: underline; }
+#preview code { background: var(--surface); padding: 2px 6px; border-radius: 3px; font-size: 0.88em; font-family: 'Cascadia Code', 'Fira Code', monospace; }
+#preview pre { background: var(--surface); padding: 14px 16px; border-radius: var(--radius); overflow-x: auto; margin: 0.8em 0; border: 1px solid var(--border); }
+#preview pre code { background: none; padding: 0; }
+#preview blockquote { border-left: 3px solid var(--accent); padding-left: 14px; color: var(--text-dim); margin: 0.8em 0; }
+#preview ul, #preview ol { padding-left: 1.5em; margin: 0.4em 0; }
+#preview li { margin: 0.2em 0; }
+#preview hr { border: none; border-top: 1px solid var(--border); margin: 1.5em 0; }
+#preview table { border-collapse: collapse; width: 100%; margin: 0.8em 0; }
+#preview th, #preview td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; }
+#preview th { background: var(--surface); font-weight: 600; }
+#preview img { max-width: 100%; border-radius: var(--radius); }
+#preview strong { color: var(--text-bright); }
+#preview input[type="checkbox"] { margin-right: 6px; accent-color: var(--accent); }
+
+/* no-file state */
+.empty-state {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  height: 100%; color: var(--text-dim); gap: 12px; text-align: center; padding: 40px;
+}
+.empty-state .big-icon { font-size: 48px; opacity: 0.3; }
+.empty-state h3 { font-size: 16px; color: var(--text); }
+.empty-state p { font-size: 13px; max-width: 300px; line-height: 1.5; }
+
+/* ================ STATUS BAR ================ */
+#status-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 4px 14px; background: var(--toolbar-bg); border-top: 1px solid var(--border);
+  font-size: 11px; color: var(--text-dim);
+}
+#status-bar .left, #status-bar .right { display: flex; align-items: center; gap: 14px; }
+#status-bar .save-indicator { display: flex; align-items: center; gap: 4px; }
+#status-bar .save-indicator.saved { color: var(--green); }
+#status-bar .save-indicator.unsaved { color: var(--yellow); }
+#status-bar .save-indicator.saving { color: var(--orange); }
+#status-bar .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+#status-bar .dot.green { background: var(--green); }
+#status-bar .dot.yellow { background: var(--yellow); }
+#status-bar .dot.orange { background: var(--orange); }
+
+/* ================ TOAST ================ */
+#toast-container { position: fixed; bottom: 40px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 999; }
+.toast {
+  padding: 10px 16px; border-radius: var(--radius); font-size: 13px; color: var(--text-bright);
+  background: var(--surface); border: 1px solid var(--border); box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+  animation: slideIn 0.25s ease, fadeOut 0.25s ease 2.5s forwards; max-width: 340px;
+}
+.toast.success { border-left: 3px solid var(--green); }
+.toast.error { border-left: 3px solid var(--red); }
+@keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+
+/* ================ MODAL ================ */
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex;
+  align-items: center; justify-content: center; z-index: 100;
+}
+.modal {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 24px; min-width: 320px; box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+}
+.modal h3 { margin-bottom: 16px; color: var(--text-bright); font-size: 16px; }
+.modal input {
+  width: 100%; padding: 8px 12px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--bg); color: var(--text); font-size: 14px; outline: none; margin-bottom: 16px;
+}
+.modal input:focus { border-color: var(--accent); }
+.modal-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.modal-buttons button {
+  padding: 7px 16px; border-radius: var(--radius); font-size: 13px; cursor: pointer; transition: all var(--transition);
+}
+.modal-buttons .btn-cancel { background: transparent; border: 1px solid var(--border); color: var(--text); }
+.modal-buttons .btn-cancel:hover { background: var(--border); }
+.modal-buttons .btn-ok { background: var(--accent); border: none; color: #0f1117; font-weight: 600; }
+.modal-buttons .btn-ok:hover { background: var(--accent-hover); }
+.modal-buttons .btn-danger { background: var(--red); border: none; color: #0f1117; font-weight: 600; }
+.modal-buttons .btn-danger:hover { opacity: 0.85; }
+
+/* ================ RESPONSIVE ================ */
+@media (max-width: 900px) {
+  #sidebar { width: 200px; min-width: 200px; }
+}
+@media (max-width: 700px) {
+  #sidebar { display: none; }
+  #preview-pane { display: none; }
+  #panes.show-preview #editor-pane { display: none; }
+  #panes.show-preview #preview-pane { display: flex; }
+}
+</style>
+</head>
+<body>
+
+<!-- ================ SIDEBAR ================ -->
+<aside id="sidebar">
+  <div class="sidebar-header">
+    <h2>📝 Notes</h2>
+    <span class="count" id="file-count">0</span>
+  </div>
+  <div class="search-box">
+    <input type="text" id="search-input" placeholder="Filter files..." autocomplete="off">
+  </div>
+  <div class="file-list" id="file-list"></div>
+  <div class="sidebar-footer">
+    <button id="new-file-btn" title="New file (Ctrl+N)">+ New Note</button>
+  </div>
+</aside>
+
+<!-- ================ MAIN ================ -->
+<div id="main">
+
+  <!-- Toolbar -->
+  <div id="toolbar">
+    <button id="toggle-sidebar-btn" title="Toggle sidebar (Ctrl+B)">☰</button>
+    <span class="sep"></span>
+    <button data-action="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+    <button data-action="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+    <button data-action="heading" title="Heading">H</button>
+    <button data-action="link" title="Link (Ctrl+K)">🔗</button>
+    <button data-action="image" title="Image">🖼</button>
+    <button data-action="code" title="Code block">&lt;/&gt;</button>
+    <button data-action="ul" title="Bullet list">•≡</button>
+    <button data-action="ol" title="Numbered list">1≡</button>
+    <button data-action="quote" title="Blockquote">❝</button>
+    <button data-action="hr" title="Horizontal rule">—</button>
+    <span class="sep"></span>
+    <button data-action="undo" title="Undo (Ctrl+Z)">↩</button>
+    <button data-action="redo" title="Redo (Ctrl+Y)">↪</button>
+
+    <div class="right-group">
+      <button id="delete-file-btn" title="Delete current file" disabled>🗑 Delete</button>
+      <span class="sep"></span>
+      <label class="toggle" title="Auto-save after 2s of inactivity">
+        <input type="checkbox" id="autosave-toggle" checked> Auto-save
+      </label>
+      <button id="toggle-preview-btn" title="Toggle preview (Ctrl+Shift+P)">👁 Preview</button>
+      <button id="toggle-theme-btn" title="Toggle dark/light theme">🌙</button>
+    </div>
+  </div>
+
+  <!-- Panes -->
+  <div id="panes">
+    <div id="editor-pane" class="pane">
+      <div class="pane-header" id="editor-header">EDITOR</div>
+      <textarea id="editor" placeholder="# Start writing...&#10;&#10;Select a file from the sidebar or press **Ctrl+N** for a new note."></textarea>
+    </div>
+    <div id="preview-pane" class="pane">
+      <div class="pane-header">PREVIEW</div>
+      <div id="preview"></div>
+    </div>
+  </div>
+
+  <!-- Status Bar -->
+  <div id="status-bar">
+    <div class="left">
+      <span id="current-file">No file open</span>
+      <span class="save-indicator saved" id="save-indicator">
+        <span class="dot green"></span> Ready
+      </span>
+    </div>
+    <div class="right">
+      <span id="word-count">Words: 0</span>
+      <span id="char-count">Chars: 0</span>
+      <span>Ctrl+S to save</span>
+    </div>
+  </div>
+</div>
+
+<!-- Toast Container -->
+<div id="toast-container"></div>
+
+<!-- Modal Container -->
+<div id="modal-container"></div>
+
+<script>
+// ===================== STATE =====================
+const state = {
+  files: [],
+  currentFile: null,   // filename or null
+  content: '',         // current editor content
+  savedContent: '',    // last saved content (for dirty check)
+  dirty: false,
+  saving: false,
+  previewVisible: true,
+  undoStack: [],
+  redoStack: [],
+  maxUndo: 100
+};
+
+// ===================== DOM REFS =====================
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => document.querySelectorAll(sel);
+
+const editor = $('#editor');
+const preview = $('#preview');
+const fileList = $('#file-list');
+const fileCount = $('#file-count');
+const searchInput = $('#search-input');
+const saveIndicator = $('#save-indicator');
+const currentFileLabel = $('#current-file');
+const wordCountEl = $('#word-count');
+const charCountEl = $('#char-count');
+const autosaveToggle = $('#autosave-toggle');
+const togglePreviewBtn = $('#toggle-preview-btn');
+const toggleSidebarBtn = $('#toggle-sidebar-btn');
+const toggleThemeBtn = $('#toggle-theme-btn');
+const deleteFileBtn = $('#delete-file-btn');
+const pansEl = $('#panes');
+const newFileBtn = $('#new-file-btn');
+const sidebar = $('#sidebar');
+const toastContainer = $('#toast-container');
+const modalContainer = $('#modal-container');
+
+// ===================== TOAST =====================
+function toast(msg, type = '') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  toastContainer.appendChild(el);
+  setTimeout(() => el.remove(), 2800);
+}
+
+// ===================== MODAL =====================
+function showModal(title, placeholder, onConfirm, confirmLabel = 'OK', danger = false) {
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `
+    <div class="modal">
+      <h3>${title}</h3>
+      <input type="text" placeholder="${placeholder}" id="modal-input" autofocus>
+      <div class="modal-buttons">
+        <button class="btn-cancel">Cancel</button>
+        <button class="${danger ? 'btn-danger' : 'btn-ok'}">${confirmLabel}</button>
+      </div>
+    </div>
+  `;
+  modalContainer.appendChild(overlay);
+
+  const input = overlay.querySelector('#modal-input');
+  const cancelBtn = overlay.querySelector('.btn-cancel');
+  const okBtn = overlay.querySelector('.btn-ok');
+
+  const close = () => overlay.remove();
+
+  cancelBtn.addEventListener('click', close);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+
+  okBtn.addEventListener('click', () => {
+    const val = input.value.trim();
+    if (!val) { input.focus(); return; }
+    confirm(val);
+    close();
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { okBtn.click(); }
+    if (e.key === 'Escape') { close(); }
+  });
+
+  setTimeout(() => input.focus(), 50);
+}
+
+// ===================== API =====================
+async function api(url, options = {}) {
+  const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...options });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || 'Request failed');
+  }
+  return res.json();
+}
+
+async function loadFiles() {
+  try {
+    state.files = await api('/api/files');
+    renderFileList();
+  } catch (e) {
+    toast('Failed to load files: ' + e.message, 'error');
+  }
+}
+
+async function loadFile(name) {
+  try {
+    const file = await api(`/api/file?name=${encodeURIComponent(name)}`);
+    state.currentFile = name;
+    state.content = file.content;
+    state.savedContent = file.content;
+    state.dirty = false;
+    state.undoStack = [];
+    state.redoStack = [];
+    editor.value = file.content;
+    updatePreview();
+    updateStatus();
+    renderFileList();
+    currentFileLabel.textContent = name;
+    $('#editor-header').textContent = `EDITOR — ${name}`;
+    deleteFileBtn.disabled = false;
+  } catch (e) {
+    toast('Failed to load file: ' + e.message, 'error');
+  }
+}
+
+async function saveFile() {
+  if (!state.currentFile || state.saving) return;
+  state.saving = true;
+  updateSaveIndicator('saving', 'Saving...');
+  try {
+    await api('/api/file', {
+      method: 'POST',
+      body: JSON.stringify({ name: state.currentFile, content: state.content })
+    });
+    state.savedContent = state.content;
+    state.dirty = false;
+    updateSaveIndicator('saved', 'Saved');
+    await loadFiles(); // refresh sizes/times
+  } catch (e) {
+    updateSaveIndicator('unsaved', 'Save failed!');
+    toast('Save failed: ' + e.message, 'error');
+  } finally {
+    state.saving = false;
+  }
+}
+
+async function deleteFile(name) {
+  try {
+    await api('/api/file', { method: 'DELETE', body: JSON.stringify({ name }) });
+    if (state.currentFile === name) {
+      state.currentFile = null;
+      state.content = '';
+      state.savedContent = '';
+      state.dirty = false;
+      state.undoStack = [];
+      state.redoStack = [];
+      editor.value = '';
+      updatePreview();
+      updateStatus();
+      currentFileLabel.textContent = 'No file open';
+      $('#editor-header').textContent = 'EDITOR';
+      deleteFileBtn.disabled = true;
+    }
+    await loadFiles();
+    toast(`Deleted "${name}"`, 'success');
+  } catch (e) {
+    toast('Delete failed: ' + e.message, 'error');
+  }
+}
+
+// ===================== RENDER =====================
+function renderFileList() {
+  const query = searchInput.value.toLowerCase();
+  const filtered = state.files.filter(f => f.name.toLowerCase().includes(query));
+  fileCount.textContent = filtered.length;
+
+  if (filtered.length === 0) {
+    fileList.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-dim);font-size:13px;">${searchInput.value ? 'No matching files' : 'No notes yet'}</div>`;
+    return;
+  }
+
+  fileList.innerHTML = filtered.map(f => {
+    const isActive = f.name === state.currentFile;
+    const sizeKB = f.size < 1024 ? `${f.size}B` : `${(f.size / 1024).toFixed(1)}KB`;
+    return `
+      <div class="file-item${isActive ? ' active' : ''}" data-file="${f.name}">
+        <span class="icon">📄</span>
+        <span class="name">${f.name.replace('.md', '')}</span>
+        <span class="size">${sizeKB}</span>
+        <button class="delete-btn" data-delete="${f.name}" title="Delete">×</button>
+      </div>`;
+  }).join('');
+
+  // Click handlers
+  fileList.querySelectorAll('.file-item').forEach(item => {
+    item.addEventListener('click', (e) => {
+      if (e.target.closest('.delete-btn')) return;
+      const fname = item.dataset.file;
+      if (fname !== state.currentFile) loadFile(fname);
+    });
+  });
+
+  fileList.querySelectorAll('.delete-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const fname = btn.dataset.delete;
+      if (confirm(`Delete "${fname}"? This cannot be undone.`)) {
+        deleteFile(fname);
+      }
+    });
+  });
+}
+
+// ===================== PREVIEW =====================
+function updatePreview() {
+  if (!state.content.trim()) {
+    preview.innerHTML = `<div class="empty-state"><div class="big-icon">📝</div><h3>Nothing to preview</h3><p>Start typing in the editor to see a live preview.</p></div>`;
+  } else {
+    preview.innerHTML = marked.parse(state.content);
+  }
+}
+
+// ===================== STATUS =====================
+function updateStatus() {
+  const words = state.content.trim() ? state.content.trim().split(/\s+/).length : 0;
+  const chars = state.content.length;
+  wordCountEl.textContent = `Words: ${words}`;
+  charCountEl.textContent = `Chars: ${chars}`;
+}
+
+function updateSaveIndicator(klass, text) {
+  saveIndicator.className = `save-indicator ${klass}`;
+  const dotColor = klass === 'saved' ? 'green' : klass === 'saving' ? 'orange' : 'yellow';
+  saveIndicator.innerHTML = `<span class="dot ${dotColor}"></span> ${text}`;
+}
+
+// ===================== PUSH UNDO =====================
+function pushUndo() {
+  state.undoStack.push(editor.value);
+  if (state.undoStack.length > state.maxUndo) state.undoStack.shift();
+  state.redoStack = [];
+}
+
+// ===================== EDITOR EVENTS =====================
+editor.addEventListener('input', () => {
+  state.content = editor.value;
+  state.dirty = state.content !== state.savedContent;
+  updatePreview();
+  updateStatus();
+  updateSaveIndicator(state.dirty ? 'unsaved' : 'saved', state.dirty ? 'Unsaved' : 'Ready');
+});
+
+let undoDebounce = false;
+editor.addEventListener('keydown', (e) => {
+  // Only push undo for character-changing keys
+  if (!e.ctrlKey && !e.metaKey && e.key.length === 1 && !undoDebounce) {
+    undoDebounce = true;
+    pushUndo();
+    setTimeout(() => undoDebounce = false, 300);
+  }
+  if (e.key === 'Enter' || e.key === 'Backspace' || e.key === 'Delete') {
+    pushUndo();
+  }
+});
+
+// ===================== KEYBOARD SHORTCUTS =====================
+document.addEventListener('keydown', (e) => {
+  const ctrl = e.ctrlKey || e.metaKey;
+
+  // Ctrl+S: Save
+  if (ctrl && e.key === 's') {
+    e.preventDefault();
+    if (state.currentFile) saveFile();
+  }
+
+  // Ctrl+N: New file
+  if (ctrl && e.key === 'n') {
+    e.preventDefault();
+    newFile();
+  }
+
+  // Ctrl+Shift+P: Toggle preview
+  if (ctrl && e.shiftKey && e.key === 'P') {
+    e.preventDefault();
+    togglePreview();
+  }
+
+  // Ctrl+Shift+B: Toggle sidebar
+  if (ctrl && e.shiftKey && e.key === 'B') {
+    e.preventDefault();
+    toggleSidebar();
+  }
+
+  // Ctrl+B: Bold
+  if (ctrl && e.key === 'b') {
+    e.preventDefault();
+    wrapSelection('**', '**');
+  }
+
+  // Ctrl+I: Italic
+  if (ctrl && e.key === 'i') {
+    e.preventDefault();
+    wrapSelection('*', '*');
+  }
+
+  // Ctrl+K: Link
+  if (ctrl && e.key === 'k') {
+    e.preventDefault();
+    insertLink();
+  }
+
+  // Ctrl+Z: Undo
+  if (ctrl && e.key === 'z' && !e.shiftKey) {
+    e.preventDefault();
+    undo();
+  }
+
+  // Ctrl+Y or Ctrl+Shift+Z: Redo
+  if ((ctrl && e.key === 'y') || (ctrl && e.shiftKey && e.key === 'Z')) {
+    e.preventDefault();
+    redo();
+  }
+});
+
+// ===================== TOOLBAR ACTIONS =====================
+function wrapSelection(before, after) {
+  const start = editor.selectionStart;
+  const end = editor.selectionEnd;
+  const sel = editor.value.substring(start, end);
+  const replacement = before + sel + (after || before);
+  editor.setRangeText(replacement, start, end, 'select');
+  editor.focus();
+  // If nothing was selected, place cursor in the middle
+  if (!sel) {
+    editor.selectionStart = start + before.length;
+    editor.selectionEnd = start + before.length;
+  }
+  editor.dispatchEvent(new Event('input'));
+  pushUndo();
+}
+
+function insertLink() {
+  const start = editor.selectionStart;
+  const end = editor.selectionEnd;
+  const sel = editor.value.substring(start, end);
+  if (sel) {
+    editor.setRangeText(`[${sel}](url)`, start, end, 'select');
+  } else {
+    editor.setRangeText('[link text](url)', start, end, 'select');
+  }
+  editor.focus();
+  editor.dispatchEvent(new Event('input'));
+  pushUndo();
+}
+
+function insertBlock(prefix) {
+  const start = editor.selectionStart;
+  const lineStart = editor.value.lastIndexOf('\n', start - 1) + 1;
+  editor.setRangeText(prefix, lineStart, lineStart, 'end');
+  editor.focus();
+  editor.dispatchEvent(new Event('input'));
+  pushUndo();
+}
+
+function undo() {
+  if (state.undoStack.length === 0) return;
+  state.redoStack.push(editor.value);
+  const prev = state.undoStack.pop();
+  editor.value = prev;
+  editor.dispatchEvent(new Event('input'));
+}
+
+function redo() {
+  if (state.redoStack.length === 0) return;
+  state.undoStack.push(editor.value);
+  const next = state.redoStack.pop();
+  editor.value = next;
+  editor.dispatchEvent(new Event('input'));
+}
+
+document.getElementById('toolbar').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-action]');
+  if (!btn) return;
+  const action = btn.dataset.action;
+
+  switch (action) {
+    case 'bold': wrapSelection('**', '**'); break;
+    case 'italic': wrapSelection('*', '*'); break;
+    case 'heading': insertBlock('## '); break;
+    case 'link': insertLink(); break;
+    case 'image': wrapSelection('![alt](', ')'); break;
+    case 'code': wrapSelection('`', '`'); break;
+    case 'ul': insertBlock('- '); break;
+    case 'ol': insertBlock('1. '); break;
+    case 'quote': insertBlock('> '); break;
+    case 'hr': editor.setRangeText('\n---\n', editor.selectionStart, editor.selectionEnd, 'end'); editor.dispatchEvent(new Event('input')); pushUndo(); break;
+    case 'undo': undo(); break;
+    case 'redo': redo(); break;
+  }
+  editor.focus();
+});
+
+// ===================== PREVIEW TOGGLE =====================
+function togglePreview() {
+  state.previewVisible = !state.previewVisible;
+  const previewPane = $('#preview-pane');
+  const editorPane = $('#editor-pane');
+
+  if (state.previewVisible) {
+    previewPane.style.display = '';
+    editorPane.style.flex = '1';
+    pansEl.classList.remove('show-preview');
+    togglePreviewBtn.innerHTML = '👁 Preview';
+  } else {
+    previewPane.style.display = 'none';
+    editorPane.style.flex = '1';
+    togglePreviewBtn.innerHTML = '👁 Show Preview';
+  }
+}
+
+togglePreviewBtn.addEventListener('click', togglePreview);
+
+// ===================== SIDEBAR TOGGLE =====================
+function toggleSidebar() {
+  sidebar.classList.toggle('collapsed');
+  toggleSidebarBtn.textContent = sidebar.classList.contains('collapsed') ? '☰' : '☰';
+}
+toggleSidebarBtn.addEventListener('click', toggleSidebar);
+
+// ===================== THEME TOGGLE =====================
+function toggleTheme() {
+  const html = document.documentElement;
+  const isLight = html.classList.toggle('light');
+  toggleThemeBtn.textContent = isLight ? '☀️' : '🌙';
+  localStorage.setItem('md-editor-theme', isLight ? 'light' : 'dark');
+}
+toggleThemeBtn.addEventListener('click', toggleTheme);
+
+// Load saved theme
+if (localStorage.getItem('md-editor-theme') === 'light') {
+  document.documentElement.classList.add('light');
+  toggleThemeBtn.textContent = '☀️';
+}
+
+// ===================== DELETE CURRENT FILE (toolbar button) =====================
+deleteFileBtn.addEventListener('click', () => {
+  if (!state.currentFile) return;
+  if (confirm(`Delete "${state.currentFile}"? This cannot be undone.`)) {
+    deleteFile(state.currentFile);
+  }
+});
+
+// ===================== AUTO-SAVE =====================
+let autosaveTimer = null;
+editor.addEventListener('input', () => {
+  if (!autosaveToggle.checked || !state.currentFile || state.saving) return;
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(() => {
+    if (state.dirty) saveFile();
+  }, 2000);
+});
+
+// ===================== NEW FILE (one-click) =====================
+function newFile() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+  const fname = `note-${stamp}.md`;
+  const title = `Note ${stamp}`;
+
+  // Check if somehow already exists (edge case: same minute)
+  if (state.files.some(f => f.name === fname)) {
+    toast(`"${fname}" already exists — wait a moment`, 'error');
+    return;
+  }
+
+  api('/api/file', {
+    method: 'POST',
+    body: JSON.stringify({ name: fname, content: `# ${title}\n\n` })
+  }).then(() => {
+    loadFiles().then(() => loadFile(fname));
+    toast(`Created "${fname}"`, 'success');
+    editor.focus();
+  }).catch(e => toast('Failed to create: ' + e.message, 'error'));
+}
+
+newFileBtn.addEventListener('click', newFile);
+
+// ===================== SEARCH =====================
+searchInput.addEventListener('input', renderFileList);
+
+// ===================== INIT =====================
+async function init() {
+  await loadFiles();
+  // Auto-open first file if available
+  if (state.files.length > 0 && !state.currentFile) {
+    // Find most recently modified
+    loadFile(state.files[0].name);
+  }
+  updateStatus();
+}
+
+// Handle beforeunload
+window.addEventListener('beforeunload', (e) => {
+  if (state.dirty) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+init();
+</script>
+</body>
+</html>
